@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mobile Vulnerability Scanner Report</title>
+  <style>
+    :root {
+      --bg: #f7f8fa;
+      --card: #ffffff;
+      --line: #dde3ea;
+      --text: #1f2933;
+      --muted: #5f6c7b;
+      --low: #2e7d32;
+      --moderate: #b26a00;
+      --high: #b54708;
+      --critical: #b42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", Tahoma, sans-serif;
+    }
+    .wrap {
+      max-width: 1080px;
+      margin: 24px auto;
+      padding: 0 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    .meta { color: var(--muted); margin-bottom: 8px; }
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      font-size: 0.9rem;
+      background: #fff;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px;
+      text-align: left;
+      vertical-align: top;
+      font-size: 0.92rem;
+    }
+    th { background: #f1f5f9; }
+    tr:last-child td { border-bottom: 0; }
+    .sev-low { color: var(--low); font-weight: 600; }
+    .sev-moderate { color: var(--moderate); font-weight: 600; }
+    .sev-high { color: var(--high); font-weight: 600; }
+    .sev-critical { color: var(--critical); font-weight: 700; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1>Mobile Vulnerability Scanner Report</h1>
+      <div class="meta">Scanned apps: {{ payload.scanned_apps }}</div>
+      <div class="stats">
+        {% set critical = payload.results | selectattr('severity', 'equalto', 'Critical') | list | length %}
+        {% set high = payload.results | selectattr('severity', 'equalto', 'High') | list | length %}
+        {% set moderate = payload.results | selectattr('severity', 'equalto', 'Moderate') | list | length %}
+        {% set low = payload.results | selectattr('severity', 'equalto', 'Low') | list | length %}
+        <div class="chip">Critical: {{ critical }}</div>
+        <div class="chip">High: {{ high }}</div>
+        <div class="chip">Moderate: {{ moderate }}</div>
+        <div class="chip">Low: {{ low }}</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>App</th>
+            <th>Package</th>
+            <th>Extraction</th>
+            <th>Risk</th>
+            <th>Severity</th>
+            <th>Findings</th>
+            <th>AI Summary</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in payload.results %}
+          <tr>
+            <td>{{ item.app_name }}</td>
+            <td class="mono">{{ item.package_name }}</td>
+            <td>{{ item.extraction_mode or "unknown" }}</td>
+            <td>{{ item.risk_score }}</td>
+            {% set sev = (item.severity or 'Low') | lower %}
+            <td class="sev-{{ sev }}">{{ item.severity }}</td>
+            <td>
+              {% if item.findings %}
+                {{ item.findings | map(attribute='signal') | join(', ') }}
+              {% else %}
+                none
+              {% endif %}
+            </td>
+            <td>{{ item.ai_summary or "" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>

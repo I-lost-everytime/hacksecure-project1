@@ -1,0 +1,6 @@
+{
+  "minimum_safe_min_sdk": 21,
+  "minimum_safe_target_sdk": 30,
+  "min_sdk_penalty": 20,
+  "target_sdk_penalty": 10
+}

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""CLI entry point for the mobile vulnerability scanner MVP."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from ai_insights import enrich_results_with_ai
+from analyzer import analyze_app
+from extractor import extract_from_adb, extract_from_apk
+from reporter import build_terminal_summary, render_html_report
+
+
+def load_env_files() -> None:
+    """Load .env from project root/current dir when python-dotenv is available."""
+    try:
+        from dotenv import load_dotenv
+    except Exception:
+        return
+
+    project_root = Path(__file__).resolve().parents[1]
+    load_dotenv(project_root / ".env", override=False)
+    load_dotenv(Path.cwd() / ".env", override=False)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Scan Android apps for basic security risk signals."
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--scan-all",
+        action="store_true",
+        help="Scan installed apps via ADB (requires connected Android device).",
+    )
+    source.add_argument(
+        "--apk",
+        type=Path,
+        help="Scan one local APK file.",
+    )
+    source.add_argument(
+        "--apk-dir",
+        type=Path,
+        help="Scan all APK files in a local directory.",
+    )
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        default=Path("reports/scan.json"),
+        help="Path to write JSON report.",
+    )
+    parser.add_argument(
+        "--html-out",
+        type=Path,
+        default=Path("reports/scan.html"),
+        help="Path to write HTML report.",
+    )
+    parser.add_argument(
+        "--max-apps",
+        type=int,
+        default=100,
+        help="Max apps to scan in ADB mode.",
+    )
+    parser.add_argument(
+        "--ai-insights",
+        action="store_true",
+        help="Generate AI summaries (uses OPENAI_API_KEY if set).",
+    )
+    return parser.parse_args()
+
+
+def ensure_parent(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def main() -> int:
+    load_env_files()
+    args = parse_args()
+
+    try:
+        if args.scan_all:
+            extracted = extract_from_adb(max_apps=args.max_apps)
+        elif args.apk:
+            extracted = [extract_from_apk(args.apk)]
+        else:
+            apk_paths = sorted(args.apk_dir.glob("*.apk"))
+            if not apk_paths:
+                raise ValueError(f"No APK files found in: {args.apk_dir}")
+            extracted = [extract_from_apk(path) for path in apk_paths]
+    except Exception as exc:  # pragma: no cover - top-level UX handling
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    analyzed = [analyze_app(app) for app in extracted]
+    analyzed.sort(key=lambda item: item["risk_score"], reverse=True)
+    analyzed = enrich_results_with_ai(analyzed, enabled=args.ai_insights)
+
+    json_payload = {"scanned_apps": len(analyzed), "results": analyzed}
+    ensure_parent(args.json_out)
+    args.json_out.write_text(json.dumps(json_payload, indent=2), encoding="utf-8")
+
+    ensure_parent(args.html_out)
+    args.html_out.write_text(render_html_report(json_payload), encoding="utf-8")
+
+    print(build_terminal_summary(json_payload, args.json_out, args.html_out))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

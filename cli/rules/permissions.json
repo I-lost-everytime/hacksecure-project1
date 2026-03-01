@@ -1,0 +1,12 @@
+{
+  "weights": {
+    "android.permission.READ_SMS": 15,
+    "android.permission.SEND_SMS": 15,
+    "android.permission.READ_CONTACTS": 10,
+    "android.permission.CAMERA": 5,
+    "android.permission.RECORD_AUDIO": 5,
+    "android.permission.ACCESS_FINE_LOCATION": 10,
+    "android.permission.READ_CALL_LOG": 15,
+    "android.permission.INTERNET": 0
+  }
+}
