@@ -45,14 +45,9 @@
       font-size: 0.9rem;
       background: #fff;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      overflow: hidden;
-    }
+    .controls { display: grid; grid-template-columns: 1.2fr 0.8fr 0.6fr 0.6fr; gap: 10px; margin: 10px 0 12px; }
+    input, select { width: 100%; padding: 8px; border: 1px solid #c9d5e4; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; table-layout: fixed; }
     th, td {
       border-bottom: 1px solid var(--line);
       padding: 10px;
@@ -60,13 +55,21 @@
       vertical-align: top;
       font-size: 0.92rem;
     }
-    th { background: #f1f5f9; }
+    th { background: #f1f5f9; position: sticky; top: 0; z-index: 2; }
+    tbody tr:nth-child(odd) { background: #fcfdff; }
     tr:last-child td { border-bottom: 0; }
     .sev-low { color: var(--low); font-weight: 600; }
     .sev-moderate { color: var(--moderate); font-weight: 600; }
     .sev-high { color: var(--high); font-weight: 600; }
     .sev-critical { color: var(--critical); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .clip { max-height: 2.8em; overflow: hidden; }
+    .clip.open { max-height: none; }
+    .toggle { border: 0; padding: 0; margin-top: 4px; background: transparent; color: #14532d; cursor: pointer; font-size: 0.8rem; }
+    .hidden { display: none; }
+    .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+    .pager button { border: 1px solid #cdd7e4; border-radius: 8px; background: #fff; padding: 6px 9px; cursor: pointer; }
+    @media (max-width: 980px) { .controls { grid-template-columns: 1fr 1fr; } .wrap { padding: 0 8px; } }
   </style>
 </head>
 <body>
@@ -87,6 +90,25 @@
     </section>
 
     <section class="card">
+      <div class="controls">
+        <input id="searchInput" type="text" placeholder="Search app/package/findings..." />
+        <select id="severityFilter">
+          <option value="">All severities</option>
+          <option>Critical</option>
+          <option>High</option>
+          <option>Moderate</option>
+          <option>Low</option>
+        </select>
+        <select id="riskSort">
+          <option value="desc">Risk: high to low</option>
+          <option value="asc">Risk: low to high</option>
+        </select>
+        <select id="pageSize">
+          <option value="10">10 / page</option>
+          <option value="20" selected>20 / page</option>
+          <option value="50">50 / page</option>
+        </select>
+      </div>
       <table>
         <thead>
           <tr>
@@ -99,9 +121,14 @@
             <th>AI Summary</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="resultsBody">
           {% for item in payload.results %}
-          <tr>
+          {% set findings_text = item.findings | map(attribute='signal') | join(', ') if item.findings else 'none' %}
+          <tr
+            data-risk="{{ item.risk_score }}"
+            data-severity="{{ item.severity }}"
+            data-search="{{ (item.app_name ~ ' ' ~ item.package_name ~ ' ' ~ findings_text ~ ' ' ~ (item.ai_summary or '')) | lower }}"
+          >
             <td>{{ item.app_name }}</td>
             <td class="mono">{{ item.package_name }}</td>
             <td>{{ item.extraction_mode or "unknown" }}</td>
@@ -109,18 +136,100 @@
             {% set sev = (item.severity or 'Low') | lower %}
             <td class="sev-{{ sev }}">{{ item.severity }}</td>
             <td>
-              {% if item.findings %}
-                {{ item.findings | map(attribute='signal') | join(', ') }}
-              {% else %}
-                none
-              {% endif %}
+              <div class="clip">{{ findings_text }}</div>
+              <button class="toggle hidden" type="button">Show more</button>
             </td>
-            <td>{{ item.ai_summary or "" }}</td>
+            <td>
+              <div class="clip">{{ item.ai_summary or "" }}</div>
+              <button class="toggle hidden" type="button">Show more</button>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
+      <div class="pager">
+        <div id="pageInfo" class="meta"></div>
+        <div>
+          <button id="prevPage" type="button">Previous</button>
+          <button id="nextPage" type="button">Next</button>
+        </div>
+      </div>
     </section>
   </div>
+  <script>
+    (() => {
+      const body = document.getElementById("resultsBody");
+      const rows = Array.from(body.querySelectorAll("tr"));
+      const search = document.getElementById("searchInput");
+      const severity = document.getElementById("severityFilter");
+      const sort = document.getElementById("riskSort");
+      const pageSizeSelect = document.getElementById("pageSize");
+      const prevBtn = document.getElementById("prevPage");
+      const nextBtn = document.getElementById("nextPage");
+      const pageInfo = document.getElementById("pageInfo");
+      let page = 1;
+
+      const setupClips = () => {
+        document.querySelectorAll(".clip").forEach((clip) => {
+          const btn = clip.parentElement.querySelector(".toggle");
+          if (!btn) return;
+          if (clip.scrollHeight > clip.clientHeight + 2) {
+            btn.classList.remove("hidden");
+            btn.onclick = () => {
+              clip.classList.toggle("open");
+              btn.textContent = clip.classList.contains("open") ? "Show less" : "Show more";
+            };
+          }
+        });
+      };
+
+      const filtered = () => {
+        const q = search.value.trim().toLowerCase();
+        const sev = severity.value;
+        return rows.filter((row) => {
+          if (sev && row.dataset.severity !== sev) return false;
+          if (q && !row.dataset.search.includes(q)) return false;
+          return true;
+        });
+      };
+
+      const render = () => {
+        const size = Number(pageSizeSelect.value || "20");
+        const direction = sort.value;
+        const list = filtered().sort((a, b) => {
+          const ra = Number(a.dataset.risk || "0");
+          const rb = Number(b.dataset.risk || "0");
+          return direction === "asc" ? ra - rb : rb - ra;
+        });
+        const pages = Math.max(1, Math.ceil(list.length / size));
+        page = Math.min(page, pages);
+        const start = (page - 1) * size;
+        const end = start + size;
+        rows.forEach((r) => r.classList.add("hidden"));
+        list.slice(start, end).forEach((r) => r.classList.remove("hidden"));
+        pageInfo.textContent = `Showing ${Math.min(start + 1, list.length)}-${Math.min(end, list.length)} of ${list.length}`;
+        prevBtn.disabled = page <= 1;
+        nextBtn.disabled = page >= pages;
+      };
+
+      [search, severity, sort, pageSizeSelect].forEach((el) =>
+        el.addEventListener("input", () => {
+          page = 1;
+          render();
+        })
+      );
+      prevBtn.addEventListener("click", () => {
+        if (page > 1) page -= 1;
+        render();
+      });
+      nextBtn.addEventListener("click", () => {
+        page += 1;
+        render();
+      });
+
+      setupClips();
+      render();
+    })();
+  </script>
 </body>
 </html>

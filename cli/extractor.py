@@ -15,6 +15,32 @@ def _run(cmd: list[str]) -> str:
     return result.stdout
 
 
+def _list_connected_adb_devices() -> list[str]:
+    raw = _run(["adb", "devices"])
+    devices: list[str] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith("list of devices"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            devices.append(parts[0])
+    return devices
+
+
+def get_primary_adb_device_serial() -> str:
+    try:
+        devices = _list_connected_adb_devices()
+    except FileNotFoundError as exc:
+        raise RuntimeError("ADB not found in PATH.") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"ADB command failed: {exc}") from exc
+
+    if not devices:
+        raise RuntimeError("No Android device available via ADB.")
+    return devices[0]
+
+
 def _load_androguard_apk_class() -> Any | None:
     try:
         from androguard.core.apk import APK  # type: ignore
@@ -220,9 +246,11 @@ def _parse_androguard_apk(
     }
 
 
-def _parse_dumpsys_package(package_name: str) -> dict[str, Any] | None:
+def _parse_dumpsys_package(package_name: str, device_serial: str) -> dict[str, Any] | None:
     try:
-        output = _run(["adb", "shell", "dumpsys", "package", package_name])
+        output = _run(
+            ["adb", "-s", device_serial, "shell", "dumpsys", "package", package_name]
+        )
     except Exception:
         return None
 
@@ -305,9 +333,17 @@ def extract_from_apk(apk_path: Path) -> dict[str, Any]:
     }
 
 
-def extract_from_adb(max_apps: int = 100) -> list[dict[str, Any]]:
+def extract_from_adb(
+    max_apps: int = 100,
+    device_serial: str | None = None,
+    include_system_apps: bool = False,
+) -> list[dict[str, Any]]:
+    serial = device_serial or get_primary_adb_device_serial()
+    pm_cmd = ["adb", "-s", serial, "shell", "pm", "list", "packages"]
+    if not include_system_apps:
+        pm_cmd.append("-3")
     try:
-        raw = _run(["adb", "shell", "pm", "list", "packages"])
+        raw = _run(pm_cmd)
     except FileNotFoundError as exc:
         raise RuntimeError("ADB not found in PATH.") from exc
     except subprocess.CalledProcessError as exc:
@@ -330,7 +366,7 @@ def extract_from_adb(max_apps: int = 100) -> list[dict[str, Any]]:
 
     extracted: list[dict[str, Any]] = []
     for pkg in packages:
-        parsed = _parse_dumpsys_package(pkg)
+        parsed = _parse_dumpsys_package(pkg, serial)
         if parsed is None:
             parsed = _mock_signals_from_name(pkg)
             extraction_mode = "heuristic"
@@ -346,6 +382,7 @@ def extract_from_adb(max_apps: int = 100) -> list[dict[str, Any]]:
                 "app_name": pkg.split(".")[-1],
                 "package_name": pkg,
                 "source": "adb",
+                "device_serial": serial,
                 "extraction_mode": extraction_mode,
                 **parsed,
             }

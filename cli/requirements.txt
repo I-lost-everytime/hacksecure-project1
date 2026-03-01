@@ -1,4 +1,5 @@
 androguard
+flask
 jinja2
 pytest
 requests

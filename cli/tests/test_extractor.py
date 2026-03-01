@@ -33,7 +33,7 @@ def test_parse_dumpsys_package_parses_sdk_permissions_and_network(
     """
 
     monkeypatch.setattr(extractor, "_run", lambda _cmd: output)
-    parsed = extractor._parse_dumpsys_package("com.example.app")
+    parsed = extractor._parse_dumpsys_package("com.example.app", "SER123")
 
     assert parsed is not None
     assert parsed["target_sdk"] == 31
@@ -49,7 +49,7 @@ def test_parse_dumpsys_package_returns_none_on_command_error(monkeypatch) -> Non
         raise subprocess.CalledProcessError(returncode=1, cmd=["adb"])
 
     monkeypatch.setattr(extractor, "_run", raiser)
-    assert extractor._parse_dumpsys_package("com.example.app") is None
+    assert extractor._parse_dumpsys_package("com.example.app", "SER123") is None
 
 
 def test_extract_from_apk_placeholder_uses_heuristic(tmp_path: Path) -> None:
@@ -67,11 +67,12 @@ def test_extract_from_apk_placeholder_uses_heuristic(tmp_path: Path) -> None:
 
 def test_extract_from_adb_uses_dumpsys_when_available(monkeypatch) -> None:
     def fake_run(cmd: list[str]) -> str:
-        if cmd[:5] == ["adb", "shell", "pm", "list", "packages"]:
+        if cmd[:8] == ["adb", "-s", "SER123", "shell", "pm", "list", "packages", "-3"]:
             return "package:com.example.one\npackage:com.example.two\n"
         raise AssertionError(f"Unexpected command: {cmd}")
 
-    def fake_parse(package_name: str):
+    def fake_parse(package_name: str, device_serial: str):
+        assert device_serial == "SER123"
         if package_name == "com.example.one":
             return {
                 "permissions": ["android.permission.CAMERA"],
@@ -85,16 +86,37 @@ def test_extract_from_adb_uses_dumpsys_when_available(monkeypatch) -> None:
     monkeypatch.setattr(extractor, "_run", fake_run)
     monkeypatch.setattr(extractor, "_parse_dumpsys_package", fake_parse)
 
-    parsed = extractor.extract_from_adb(max_apps=2)
+    parsed = extractor.extract_from_adb(max_apps=2, device_serial="SER123")
 
     assert len(parsed) == 2
     first, second = parsed
     assert first["package_name"] == "com.example.one"
+    assert first["device_serial"] == "SER123"
     assert first["extraction_mode"] == "dumpsys"
     assert first["permissions"] == ["android.permission.CAMERA"]
     assert second["package_name"] == "com.example.two"
     assert second["extraction_mode"] == "heuristic"
     assert "android.permission.INTERNET" in second["permissions"]
+
+
+def test_extract_from_adb_include_system_apps_uses_full_package_list(monkeypatch) -> None:
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str]) -> str:
+        seen_cmds.append(cmd)
+        return "package:com.android.settings\n"
+
+    monkeypatch.setattr(extractor, "_run", fake_run)
+    monkeypatch.setattr(extractor, "_parse_dumpsys_package", lambda _pkg, _serial: None)
+
+    parsed = extractor.extract_from_adb(
+        max_apps=1,
+        device_serial="SER123",
+        include_system_apps=True,
+    )
+
+    assert parsed[0]["package_name"] == "com.android.settings"
+    assert ["adb", "-s", "SER123", "shell", "pm", "list", "packages"] in seen_cmds
 
 
 def test_parse_androguard_apk_with_fake_class(tmp_path: Path) -> None:

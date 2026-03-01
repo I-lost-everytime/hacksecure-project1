@@ -2,6 +2,10 @@
 
 > A cross-platform security tool (CLI + Android UI) that scans installed apps on Android devices for common vulnerabilities — excessive permissions, outdated SDKs, insecure network configs, and more.
 
+## 📚 Additional Docs
+- [Progress Readme](docs/PROGRESS_README.md)
+- [Setup Readme](docs/SETUP_README.md)
+
 ## 📌 Current Status
 
 **Project phase:** MVP in progress  
@@ -300,17 +304,27 @@ pip install -r cli/requirements.txt
 # Optional: configure AI key
 cp .env.example .env
 
+# Start local web dashboard (recommended)
+python3 cli/webapp.py
+# Open http://127.0.0.1:8000
+
+# Dashboard report list is filtered to the currently connected ADB device.
+
 # Connect Android device with USB debugging enabled
 adb devices
 
 # Run a full ADB scan
 python cli/scanner.py --scan-all --json-out reports/scan.json --html-out reports/scan.html
+# Default behavior scans user-installed apps only.
+# Add --include-system-apps if you want preinstalled apps too.
 
 # Scan a specific APK
 python cli/scanner.py --apk /path/to/app.apk --json-out reports/app.json --html-out reports/app.html
 
 # Scan with AI-powered insights
 python cli/scanner.py --scan-all --ai-insights
+# Include system apps (optional)
+python cli/scanner.py --scan-all --include-system-apps
 ```
 
 ## 🧪 Example Usage + Expected Output

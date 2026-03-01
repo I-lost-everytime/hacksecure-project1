@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scanner Dashboard</title>
+  <style>
+    body { font-family: "Segoe UI", Tahoma, sans-serif; margin: 0; background: #f4f6f8; color: #1e293b; }
+    .wrap { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; border: 1px solid #d8e0ea; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    h1 { margin: 0 0 6px; }
+    .muted { color: #5f6c7b; }
+    label { display: block; margin-top: 10px; font-size: 0.92rem; }
+    input, select { width: 100%; padding: 8px; border: 1px solid #c9d5e4; border-radius: 8px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .actions { margin-top: 12px; display: flex; gap: 12px; align-items: center; }
+    button { border: 0; background: #0f766e; color: white; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; border-bottom: 1px solid #e5ebf2; padding: 8px; font-size: 0.92rem; }
+    th { background: #f8fafc; }
+    .error { color: #b42318; font-weight: 600; }
+    .mono { font-family: ui-monospace, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1>Mobile Vulnerability Scanner</h1>
+      <div class="muted">Run scans from browser and view generated reports.</div>
+      <div class="muted">
+        Connected device:
+        {% if device_serial %}
+          <span class="mono">{{ device_serial }}</span>
+        {% else %}
+          none
+        {% endif %}
+      </div>
+      {% if error %}
+      <p class="error">Scan failed: {{ error }}</p>
+      {% endif %}
+      <form action="/scan" method="post">
+        <div class="row">
+          <div>
+            <label for="source">Source</label>
+            <select id="source" name="source">
+              <option value="adb">Connected Device (ADB)</option>
+              <option value="apk">Single APK Path</option>
+              <option value="apkdir">APK Directory</option>
+            </select>
+          </div>
+          <div>
+            <label for="max_apps">Max Apps (ADB mode)</label>
+            <input id="max_apps" name="max_apps" type="number" min="1" max="500" value="30" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="apk_path">APK Path (for Single APK mode)</label>
+            <input id="apk_path" name="apk_path" type="text" placeholder="/home/user/app.apk" />
+          </div>
+          <div>
+            <label for="apk_dir">APK Dir (for APK Directory mode)</label>
+            <input id="apk_dir" name="apk_dir" type="text" placeholder="/home/user/apks" />
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit">Run Scan</button>
+          <label><input type="checkbox" name="ai_insights" /> Include AI insights</label>
+          <label><input type="checkbox" name="include_system_apps" /> Include system apps</label>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Recent Reports (Current Device)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Source</th>
+            <th>Device</th>
+            <th>Scanned Apps</th>
+            <th>Updated</th>
+            <th>Open</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for report in reports %}
+          <tr>
+            <td class="mono">{{ report.id }}</td>
+            <td>{{ report.source }}</td>
+            <td class="mono">{{ report.device_serial }}</td>
+            <td>{{ report.scanned_apps }}</td>
+            <td>{{ report.updated_at }}</td>
+            <td><a href="/reports/{{ report.id }}">View</a></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6">No reports for the currently connected device.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</body>
+</html>
